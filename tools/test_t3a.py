@@ -14,6 +14,10 @@ import threading
 import unittest
 from pathlib import Path
 
+# Fixtures need Ubuntu's 002 umask out of the way: group-writable files
+# are refused by the code under test.
+os.umask(0o022)
+
 T3A = Path(__file__).with_name("t3a.py")
 TOKEN = "T3A-SENTINEL-TOKEN.abc_123-XYZ"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"

@@ -11,6 +11,10 @@ from pathlib import Path
 
 import t3r
 
+# Fixtures need Ubuntu's 002 umask out of the way: group-writable files
+# are refused by the code under test.
+os.umask(0o022)
+
 T3R = Path(__file__).with_name("t3r.py")
 
 V2_THREADS_TABLE = """

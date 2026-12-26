@@ -1,9 +1,14 @@
 # t3-ubuntu-bridge (mailbox format, Ubuntu fork)
 
-Mailbox: `~/t3-muse-bridge/{inbox,outbox,done}` on the workstation.
+Mailbox: `~/t3-muse-bridge/{inbox,processing,outbox,done}` on the workstation.
 Request: one JSON file per request in inbox:
 `{"id": "<unique>", "argv": [...]}` — no `env` key, ever.
+Write it as `inbox/<id>.tmp`, then rename it to `inbox/<id>.json`.
+Use a new id for every request.
 Result: `outbox/<id>.json` with ok/exit_code/stdout/stderr.
+`"outcome": "unknown"` (timeout, or the bridge stopped mid-request) means
+the action may have happened. Check with `t3w list`/`show` or `t3a
+pending` first; never resend blindly.
 
 Allowlist (bridge-enforced, argv validated):
 - `["bridge-ping"]`
@@ -16,5 +21,7 @@ Allowlist (bridge-enforced, argv validated):
 
 `t3a pending` output adds `approval_nonce` +
 `approval_nonce_expires_at` (10 min, single-use) to answerable
-approvals. The bare `--user-approved` flag is rejected by this fork.
-Restart: drop a file in `restart-trigger/` (only with empty inbox).
+requests. A question needs it only when the answer is exactly `approve`
+or `deny`. The bare `--user-approved` flag is rejected by this fork.
+Restart: drop a file in `restart-trigger/` (any time; the
+bridge finishes its current request first, up to 90 s).

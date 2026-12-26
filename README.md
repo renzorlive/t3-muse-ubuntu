@@ -17,11 +17,17 @@ commitul auditat `93ec71e`. Proveniență: PROVENANCE.md. Audit:
   prin `musegadget send-user-msg` **local** (Linux-only, fără SSH).
 - **Aprobări întărite:** `t3a pending` primește de la bridge un
   `approval_nonce` per cerere (10 min, single-use, hash stocat 0600).
+  Un `pending` repetat nu anulează nonce-ul deja arătat; după 5
+  încercări greșite cererea are nevoie de un nonce nou.
   Rnz citează nonce-ul în chat cu decizia; relay-ul fără nonce valid
   e respins. Flag-ul upstream `--user-approved` e respins la mailbox.
 
+- **Cel mult o execuție:** cererea trece în `processing/` înainte să
+  ruleze. Dacă bridge-ul cade între timp, la pornire răspunde
+  `"outcome": "unknown"` și **nu** o rulează din nou.
+
 ## Diferențe față de upstream
-launchd→systemd --user (+ .path restart trigger, hardening unit),
+launchd→systemd --user (+ .path restart trigger),
 installer npm→`install.sh` lizibil/idempotent/uninstall, sender SSH
 eliminat (doar local/log), nonce de aprobare, skills rescrise și
 fixate local (fără Sync din main), căi configurabile prin
@@ -34,6 +40,10 @@ cd t3-muse-ubuntu && ./install.sh --dry-run   # vezi ce face
 systemctl --user status t3-muse-bridge
 loginctl enable-linger "$USER"   # opțional: bridge fără sesiune grafică
 ```
+Installerul caută CLI-ul `t3` (`~/.t3/bin`, `~/.local/bin`, PATH), îl
+fixează în serviciu și se oprește dacă lipsește; altă cale:
+`T3M_T3CLI=/cale/t3 ./install.sh`. Reinstalarea repornește bridge-ul.
+
 Apoi, pași manuali (nu în chat, credențiale doar prin canal sigur):
 1. T3 Code: activează T3 Connect pe environment; MCP URL → Muse prin
    formular securizat; aprobă OAuth, mod Supervised.
@@ -54,6 +64,10 @@ Apoi, pași manuali (nu în chat, credențiale doar prin canal sigur):
 expirare/revocare manuală).
 
 ## Riscuri reziduale (onest)
+- **Fără sandbox de fișiere.** Ubuntu restricționează user namespaces,
+  deci `ProtectSystem`/`ProtectHome` ar fi ignorate tăcut într-un unit
+  `--user`. Daemonul are acces la tot ce poate citi/scrie userul;
+  bariera e allowlist-ul. Izolare reală = user separat sau container.
 - Mailbox = canal de comandă către agenți de cod; securitatea lui =
   canalul Gadget/device + contul Muse. Nonce-ul leagă decizia de o
   cerere și un moment, dar un agent complet compromis care citește

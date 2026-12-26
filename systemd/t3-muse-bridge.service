@@ -1,22 +1,23 @@
 [Unit]
 Description=T3 Code bridge for Muse (Ubuntu fork of t3-muse)
-After=default.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 %h/t3-muse-bridge/bridge.py
+ExecStart=/usr/bin/python3 "%h/t3-muse-bridge/bridge.py"
 WorkingDirectory=%h/t3-muse-bridge
 Restart=on-failure
 RestartSec=2
-# Hardening: the bridge only needs its mailbox, the tools folder and
-# loopback to T3. It must never gain a network listener.
+# On stop, signal only the daemon: it finishes the current request and
+# exits. Anything still running after the timeout is killed and reported
+# as "outcome unknown" at the next start.
+KillMode=mixed
+TimeoutStopSec=90
 NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ReadWritePaths=%h/t3-muse-bridge %h/t3-muse-tools %h/.t3
-ProtectHome=read-only
-# Note: ProtectHome=read-only + ReadWritePaths above keeps the mailbox
-# writable while the rest of home is read-only for this daemon.
+# No filesystem sandbox here on purpose. Ubuntu restricts unprivileged
+# user namespaces (kernel.apparmor_restrict_unprivileged_userns=1), so a
+# user unit silently ignores ProtectSystem=, ProtectHome=, PrivateTmp= and
+# ReadWritePaths=. The daemon has the full file access of its user; the
+# boundary is the command allowlist in bridge.py.
 
 [Install]
 WantedBy=default.target

@@ -26,7 +26,8 @@ Nu există app Muse nativ Linux. Opțiuni, în ordinea preferinței:
 
 ## De verificat pe workstation (înainte de activare)
 - [ ] Gadget pairing pe Ubuntu oferă scriere/citire fișiere în home?
-- [ ] Căile T3 reale: `~/.t3/bin/t3`, `~/.t3/userdata/statev2.sqlite`
+- [x] CLI T3: pe workstation e `~/.local/bin/t3`; installerul îl caută singur
+- [ ] Baza T3: `~/.t3/userdata/statev2.sqlite`
 - [ ] `musegadget` instalat, `send-user-msg` funcțional local
 - [ ] T3 Connect activat, MCP URL obținut (canal sigur, nu chat)
 - [ ] systemd --user disponibil, linger dacă vrei bridge fără login

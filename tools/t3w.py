@@ -18,18 +18,31 @@ answer, which only the T3 Code app can give).
 start/send are write operations: they create threads and send prompts.
 The bridge only runs this tool for requests the user asked Muse to
 make. The CLI itself needs no token on the host machine; it uses the
-running T3 Code server's local session. The CLI path defaults to
-~/.t3/bin/t3 and can be overridden with T3M_T3CLI (used by tests).
+running T3 Code server's local session. The CLI is T3M_T3CLI when set
+(install.sh sets it for the bridge), else ~/.t3/bin/t3,
+~/.local/bin/t3 or t3 on PATH.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 
-DEFAULT_CLI = os.path.expanduser("~/.t3/bin/t3")
+DEFAULT_CLIS = [os.path.expanduser("~/.t3/bin/t3"),
+                os.path.expanduser("~/.local/bin/t3")]
 CLI_TIMEOUT = 560  # the bridge caps requests at 600s; stay inside it
 
 USAGE = "usage: t3w.py start|send|show|list ..."
+
+
+def find_cli() -> str:
+    """T3M_T3CLI when set, else the usual install places, else PATH."""
+    if "T3M_T3CLI" in os.environ:
+        return os.environ["T3M_T3CLI"]
+    for cli in DEFAULT_CLIS:
+        if os.path.isfile(cli) and os.access(cli, os.X_OK):
+            return cli
+    return shutil.which("t3") or DEFAULT_CLIS[0]
 
 
 def fail(message: str, code: int) -> int:
@@ -99,7 +112,7 @@ def main(argv: list) -> int:
     call = build_call(argv)
     if call is None:
         return fail(USAGE, 2)
-    cli = os.environ.get("T3M_T3CLI", DEFAULT_CLI)
+    cli = find_cli()
     if not os.path.isfile(cli) or not os.access(cli, os.X_OK):
         return fail(f"t3 CLI not found or not executable: {cli}", 3)
     try:
