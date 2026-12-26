@@ -1,0 +1,22 @@
+[Unit]
+Description=T3 Code bridge for Muse (Ubuntu fork of t3-muse)
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/t3-muse-bridge/bridge.py
+WorkingDirectory=%h/t3-muse-bridge
+Restart=on-failure
+RestartSec=2
+# Hardening: the bridge only needs its mailbox, the tools folder and
+# loopback to T3. It must never gain a network listener.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=%h/t3-muse-bridge %h/t3-muse-tools %h/.t3
+ProtectHome=read-only
+# Note: ProtectHome=read-only + ReadWritePaths above keeps the mailbox
+# writable while the rest of home is read-only for this daemon.
+
+[Install]
+WantedBy=default.target

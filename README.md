@@ -1,0 +1,66 @@
+# t3-muse — Ubuntu fork (Rnz)
+
+T3 Code pe workstation Ubuntu, operat din chatul Muse: dispatch
+thread-uri, **notificări Gadget în chat, aprobări în chat** cu nonce
+one-time. Fork propriu al mzkmnk-labs/t3-muse v2.0.0 (MIT), fixat pe
+commitul auditat `93ec71e`. Proveniență: PROVENANCE.md. Audit:
+`workspace/custom-skills/t3_muse_audit/AUDIT.md`.
+
+## Arhitectură
+- **Path 1 MCP oficial:** Muse → connector MCP → relay T3 Connect
+  (OAuth+PKCE, scopes orchestration:read/operate, Supervised) → T3.
+- **Path 2 bridge mailbox:** Muse scrie JSON în
+  `~/t3-muse-bridge/inbox/` prin canalul de device/Gadget; daemonul
+  systemd rulează doar allowlist (t3r read-only, t3w fallback,
+  t3a relay aprobări), fără listener de rețea, rezultate în outbox/.
+- **Notificări:** notify.py ascultă WS loopback T3, trimite notice-uri
+  prin `musegadget send-user-msg` **local** (Linux-only, fără SSH).
+- **Aprobări întărite:** `t3a pending` primește de la bridge un
+  `approval_nonce` per cerere (10 min, single-use, hash stocat 0600).
+  Rnz citează nonce-ul în chat cu decizia; relay-ul fără nonce valid
+  e respins. Flag-ul upstream `--user-approved` e respins la mailbox.
+
+## Diferențe față de upstream
+launchd→systemd --user (+ .path restart trigger, hardening unit),
+installer npm→`install.sh` lizibil/idempotent/uninstall, sender SSH
+eliminat (doar local/log), nonce de aprobare, skills rescrise și
+fixate local (fără Sync din main), căi configurabile prin
+`T3_BRIDGE_HOME`/`T3_TOOLS_HOME` pentru teste.
+
+## Instalare pe Ubuntu (Rnz, manual)
+```bash
+cd t3-muse-ubuntu && ./install.sh --dry-run   # vezi ce face
+./install.sh
+systemctl --user status t3-muse-bridge
+loginctl enable-linger "$USER"   # opțional: bridge fără sesiune grafică
+```
+Apoi, pași manuali (nu în chat, credențiale doar prin canal sigur):
+1. T3 Code: activează T3 Connect pe environment; MCP URL → Muse prin
+   formular securizat; aprobă OAuth, mod Supervised.
+2. Muse Gadget: pairing pe workstation, SDK token creat de tine.
+   Verifică dacă pairing-ul dă canalul de fișiere pentru mailbox —
+   vezi docs/mailbox-channel.md (neconfirmat încă).
+3. `~/t3-muse-bridge/notify.json`: `{"sender":"local"}` (+ opțional
+   `executable` absolut, `project_id`, `session_id`); chmod 600;
+   restart bridge prin fișier în `restart-trigger/`.
+4. Token t3a: cerere mailbox `t3a issue-token` (sau local), verifică
+   fișierul token 0600 lângă tools; TTL 90 zile, doar loopback.
+5. Test: bridge-ping → t3r health → t3a pending → aprobare de test
+   cu nonce citat în chat.
+
+## Dezinstalare
+`./install.sh --uninstall` (păstrează datele) sau `--uninstall
+--purge` (șterge bridge+tools; tokenul t3a rămâne valid în T3 până la
+expirare/revocare manuală).
+
+## Riscuri reziduale (onest)
+- Mailbox = canal de comandă către agenți de cod; securitatea lui =
+  canalul Gadget/device + contul Muse. Nonce-ul leagă decizia de o
+  cerere și un moment, dar un agent complet compromis care citește
+  `pending` poate vedea un nonce proaspăt — regula procedurală
+  (doar nonce citat de Rnz) rămâne esențială.
+- Protocol WS intern T3 neoficial: se poate rupe la update T3.
+- Grant MCP operate ~30 zile; dependență de relay T3 Connect și de
+  serviciul Gadget. t3r citește titluri/stări ale tuturor thread-urilor.
+- Canalul mailbox pe Ubuntu e **neverificat** până la testul Gadget
+  pe workstation. Path-ul MCP nu depinde de el.

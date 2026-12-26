@@ -1,0 +1,8 @@
+[Unit]
+Description=Restart t3-muse bridge (triggered by restart-trigger/)
+
+[Service]
+Type=oneshot
+# Refuse to restart with a non-empty inbox: avoids double execution of
+# queued requests (same guard as the upstream installer).
+ExecStart=/bin/sh -c 'test -z "$$(ls -A %h/t3-muse-bridge/inbox 2>/dev/null)" && rm -f %h/t3-muse-bridge/restart-trigger/* && systemctl --user restart t3-muse-bridge.service || echo "inbox not empty or trigger cleanup failed; not restarting"'

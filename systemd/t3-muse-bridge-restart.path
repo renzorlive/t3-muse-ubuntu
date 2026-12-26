@@ -1,0 +1,9 @@
+[Unit]
+Description=Restart t3-muse bridge when a restart trigger file appears
+
+[Path]
+DirectoryNotEmpty=%h/t3-muse-bridge/restart-trigger
+Unit=t3-muse-bridge-restart.service
+
+[Install]
+WantedBy=default.target
