@@ -88,6 +88,21 @@ class T3wTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 3)
         self.assertIn("not found", json.loads(proc.stdout)["error"])
 
+    def test_cli_is_found_without_the_override(self):
+        for place in (".t3/bin", ".local/bin", "elsewhere"):
+            with self.subTest(place), tempfile.TemporaryDirectory() as home:
+                cli = Path(home) / place / "t3"
+                cli.parent.mkdir(parents=True)
+                cli.write_text(FAKE_CLI)
+                cli.chmod(0o755)
+                env = dict(os.environ, HOME=home,
+                           PATH=f"{home}/elsewhere:/usr/bin:/bin")
+                env.pop("T3M_T3CLI", None)
+                proc = subprocess.run(
+                    [sys.executable, str(T3W), "list"], env=env,
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+
     def test_usage(self):
         proc = self.run_t3w("bogus")
         self.assertEqual(proc.returncode, 2)

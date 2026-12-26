@@ -13,6 +13,10 @@ from pathlib import Path
 
 import bridge
 
+# Fixtures need Ubuntu's 002 umask out of the way: group-writable files
+# are refused by the code under test.
+os.umask(0o022)
+
 UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
 
@@ -26,6 +30,8 @@ def check_thread_id_validation() -> None:
         UUID, UUID.upper(), "a" * 32, "a" * 40,
         f"mcp:{UUID}", f"mcp:{UUID.upper()}",
         "mcp:" + "a" * 32, "mcp:" + "a" * 40,
+        "mcp:launch:" + "a" * 64, f"thread:project:{UUID}:{UUID}",
+        "thread:subagent:" + "a" * 16,
     ]
     rejected = [
         # mcp: with a non-uuid suffix, or one outside the length bounds

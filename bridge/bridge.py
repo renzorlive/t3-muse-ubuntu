@@ -13,13 +13,17 @@ Design rules:
   (start / send / show / list — the only write path, run solely for
   requests the user asked Muse to make), and our answer relay t3a.py
   (issue-token / renew / pending / answer — only relays decisions the user
-  made; approvals need --user-approved). No arbitrary shell, no other
-  programs.
-- Every request and result is archived under done/ for audit.
+  made; approve/deny need the one-time --approval-nonce). No arbitrary
+  shell, no other programs.
+- A request runs at most once. It moves to processing/ before anything
+  runs; one left there by a crash is reported as "outcome unknown" at the
+  next start, never run again.
+- Every request is archived under done/ for audit.
 """
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -33,24 +37,32 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 BASE = os.environ.get("T3_BRIDGE_HOME") or os.path.expanduser("~/t3-muse-bridge")
 INBOX = os.path.join(BASE, "inbox")
 OUTBOX = os.path.join(BASE, "outbox")
+PROCESSING = os.path.join(BASE, "processing")
 DONE = os.path.join(BASE, "done")
 TOOLS = os.environ.get("T3_TOOLS_HOME") or os.path.expanduser("~/t3-muse-tools")
 
 POLL_SECONDS = 0.5
 DEFAULT_TIMEOUT = 120
+WAIT_TIMEOUT = 590  # t3w --wait gives up by itself after 560 s
+WRITE_GRACE = 2  # seconds without a write before bad JSON is final
+WRITE_GRACE_MAX = 10
 MAX_OUTPUT = 200_000  # bytes per stream
 
 READER_SUBCOMMANDS = {"schema", "health", "status"}
 WRITER_SUBCOMMANDS = {"start", "send", "show", "list", "add-project"}
-THREAD_ID = re.compile(r"^(?:mcp:)?[0-9a-fA-F-]{32,40}\Z")
-SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
+_UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+# Covers every id form notify.PUBLIC_ID puts in a notice.
+THREAD_ID = re.compile(
+    r"^(?:(?:mcp:)?[0-9a-fA-F-]{32,40}|mcp:launch:[0-9a-f]{64}"
+    rf"|thread:project:{_UUID}:{_UUID}|thread:subagent:[0-9a-f]{{16}})\Z")
+SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}\Z")
 MAX_MESSAGE = 20_000
 T3A_SUBCOMMANDS_NO_ARGS = {"issue-token", "pending", "renew"}
 REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:%_.~-]{0,799}")
 APPROVAL_RESPONSES = {"approve", "deny"}
 USER_APPROVED = "--user-approved"
 NONCE_FLAG = "--approval-nonce"
-NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{8,32}$")
+NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{8,32}\Z")
 MAX_ANSWER = 4000
 
 
@@ -172,7 +184,11 @@ def validate(argv):
 
 
 def _inject_nonces(stdout):
-    """Mint a one-time nonce per pending approval in t3a pending output."""
+    """Mint a one-time nonce per answerable request in t3a pending output.
+
+    Questions get one too: their answer can be the word approve or deny,
+    which the mailbox only accepts with a nonce.
+    """
     try:
         entries = json.loads(stdout)
     except Exception:
@@ -183,12 +199,29 @@ def _inject_nonces(stdout):
     store = approvals.ApprovalStore(BASE)
     store.prune()
     for entry in entries:
-        if isinstance(entry, dict) and entry.get("kind") == "approval" \
-                and entry.get("answerable") and entry.get("request_id"):
+        if isinstance(entry, dict) and entry.get("answerable") \
+                and entry.get("request_id"):
             nonce, expires = store.mint(str(entry["request_id"]))
             entry["approval_nonce"] = nonce
             entry["approval_nonce_expires_at"] = int(expires)
     return json.dumps(entries, indent=2)
+
+
+def _run_tool(argv, timeout):
+    """Like subprocess.run, but a timeout kills the tool's children too."""
+    proc = subprocess.Popen(
+        argv, cwd=TOOLS, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
 
 
 def run_request(req):
@@ -221,17 +254,13 @@ def run_request(req):
         if not store.verify_and_consume(argv[3], argv[-1]):
             return {"ok": False, "error": "approval nonce invalid, expired or already used"}
         argv = argv[:-2] + [USER_APPROVED]
-    timeout = req.get("timeout", DEFAULT_TIMEOUT)
-    if not isinstance(timeout, (int, float)) or not (1 <= timeout <= 600):
-        timeout = DEFAULT_TIMEOUT
+    default = WAIT_TIMEOUT if argv[1] == "t3w.py" and argv[-1] == "--wait" \
+        else DEFAULT_TIMEOUT
+    timeout = req.get("timeout", default)
+    if type(timeout) not in (int, float) or not (1 <= timeout <= 600):
+        timeout = default
     try:
-        proc = subprocess.run(
-            argv,
-            cwd=TOOLS,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        proc = _run_tool(argv, timeout)
         stdout = proc.stdout[:MAX_OUTPUT]
         if argv == ["python3", "t3a.py", "pending"] and proc.returncode == 0:
             stdout = _inject_nonces(stdout)
@@ -244,7 +273,9 @@ def run_request(req):
     except FileNotFoundError as e:
         return {"ok": False, "error": f"not found (tools folder or program): {e}"}
     except subprocess.TimeoutExpired:
-        return {"ok": False, "error": f"timeout after {timeout}s"}
+        return {"ok": False, "outcome": "unknown",
+                "error": f"timeout after {timeout}s; T3 may still have acted on it. "
+                         "Check the real state before sending it again"}
     except Exception:
         return {"ok": False, "error": traceback.format_exc(limit=3)}
 
@@ -260,40 +291,133 @@ def write_result(req_id, result):
             Path(f.name).unlink(missing_ok=True)
 
 
-def process(path):
-    name = os.path.basename(path)
-    req_id = name[:-5] if name.endswith(".json") else name
-    try:
+def _load(path):
+    """Read a claimed request, giving a slow writer time to finish it."""
+    give_up = time.monotonic() + WRITE_GRACE_MAX
+    while True:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, encoding="utf-8") as f:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise ValueError("expected a regular request file")
-            req = json.load(f)
-    except Exception as e:
-        write_result(req_id, {"ok": False, "error": f"bad request json: {e}"})
-        os.replace(path, os.path.join(DONE, name))
-        return
-    if isinstance(req, dict) and req.get("id"):
-        # Reply and archive names must stay inside their directories. In
-        # particular an inbox request must never become ../notify.json.
-        requested_id = str(req["id"])
-        if ("/" in requested_id or not requested_id.isprintable()
-                or len(requested_id.encode("utf-8")) > 250):
-            write_result(req_id, {"ok": False, "error": "invalid request id"})
-            os.replace(path, os.path.join(DONE, name))
-            return
-        req_id = requested_id
-    result = run_request(req if isinstance(req, dict) else {})
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise TypeError("expected a regular request file")
+            try:
+                return json.load(f)
+            except ValueError:
+                # The writer still holds this file open after the rename.
+                if (time.time() - info.st_mtime >= WRITE_GRACE
+                        or time.monotonic() >= give_up):
+                    raise
+        time.sleep(0.1)
+
+
+def _request_id(req, fallback):
+    """The id naming the reply and archive files; ValueError if unsafe."""
+    if not isinstance(req, dict) or not req.get("id"):
+        return fallback
+    # Reply and archive names must stay inside their directories. In
+    # particular an inbox request must never become ../notify.json.
+    requested_id = str(req["id"])
+    if ("/" in requested_id or not requested_id.isprintable()
+            or len(requested_id.encode("utf-8")) > 250):
+        raise ValueError("invalid request id")
+    return requested_id
+
+
+def _archive(claimed, name):
+    target = os.path.join(DONE, name)
+    if os.path.lexists(target):  # keep the audit record of a reused id
+        target = os.path.join(DONE, f"repeat-{time.time_ns()}.json")
+    os.replace(claimed, target)
+
+
+# Results that could not be stored yet (say, a full disk), by claimed path.
+# Only the delivery is retried, never the request.
+_undelivered = {}
+
+
+def _finish(claimed, req_id, archive_name, result):
     result.setdefault("exit_code", 0 if result.get("ok") else 2)
     result["id"] = req_id
-    result["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    write_result(req_id, result)
-    os.replace(path, os.path.join(DONE, f"{req_id}.json"))
+    result.setdefault("finished_at", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
+    try:
+        write_result(req_id, result)
+        _archive(claimed, archive_name)
+    except Exception as exc:
+        if claimed not in _undelivered:
+            print(f"result not stored, will retry ({type(exc).__name__})", flush=True)
+        _undelivered[claimed] = (req_id, archive_name, result)
+    else:
+        _undelivered.pop(claimed, None)
+
+
+def process(path):
+    name = os.path.basename(path)
+    claimed = os.path.join(PROCESSING, name)
+    if os.path.lexists(claimed):
+        return  # an earlier request of this name is still being delivered
+    # Claim first: from here on nothing can run this request again.
+    os.rename(path, claimed)
+    req_id = name[:-5]
+    try:
+        req = _load(claimed)
+    except Exception as e:
+        _finish(claimed, req_id, name, {"ok": False, "error": f"bad request json: {e}"})
+        return
+    try:
+        req_id = _request_id(req, req_id)
+    except ValueError:
+        _finish(claimed, req_id, name, {"ok": False, "error": "invalid request id"})
+        return
+    try:
+        result = run_request(req if isinstance(req, dict) else {})
+    except Exception:
+        result = {"ok": False, "error": traceback.format_exc(limit=3)}
+    _finish(claimed, req_id, f"{req_id}.json", result)
+
+
+def recover():
+    """Report requests a previous daemon claimed but did not finish."""
+    for name in sorted(os.listdir(PROCESSING)):
+        claimed = os.path.join(PROCESSING, name)
+        req_id = name[:-5] if name.endswith(".json") else name
+        try:
+            req_id = _request_id(_load(claimed), req_id)
+        except Exception:
+            pass
+        try:
+            # The claim set ctime, so a newer result belongs to this request
+            # and only the archiving is missing.
+            delivered = (os.stat(os.path.join(OUTBOX, f"{req_id}.json")).st_mtime_ns
+                         >= os.lstat(claimed).st_ctime_ns)
+        except OSError:
+            delivered = False
+        if delivered:
+            try:
+                _archive(claimed, f"{req_id}.json")
+            except OSError:
+                traceback.print_exc()
+            continue
+        _finish(claimed, req_id, f"{req_id}.json", {
+            "ok": False, "outcome": "unknown",
+            "error": "the bridge stopped during this request; outcome unknown. "
+                     "It was not run again. Check the real state before "
+                     "sending it again"})
+
+
+_stopping = False
+
+
+def _stop(_signum, _frame):
+    # Let the current request finish; the main loop then exits.
+    global _stopping
+    _stopping = True
 
 
 def main():
-    for d in (INBOX, OUTBOX, DONE):
+    for d in (INBOX, OUTBOX, PROCESSING, DONE):
         os.makedirs(d, exist_ok=True)
+    signal.signal(signal.SIGTERM, _stop)
+    recover()
     if os.path.isfile(os.path.join(BASE, "notify.json")):
         try:
             # Reuse the installed t3a transport and its adjacent credential.
@@ -304,14 +428,25 @@ def main():
             print(f"notify: disabled, check module and notify.json ({type(exc).__name__})",
                   flush=True)
     print(f"t3-bridge watching {INBOX}", flush=True)
-    while True:
+    while not _stopping:
+        for claimed, pending in list(_undelivered.items()):
+            _finish(claimed, *pending)
         try:
-            for name in sorted(os.listdir(INBOX)):
-                if name.endswith(".json"):
-                    process(os.path.join(INBOX, name))
-        except Exception:
+            names = sorted(os.listdir(INBOX))
+        except OSError:
             traceback.print_exc()
-        time.sleep(POLL_SECONDS)
+            names = []
+        for name in names:
+            if _stopping:
+                break
+            if name.endswith(".json"):
+                try:
+                    process(os.path.join(INBOX, name))
+                except Exception:
+                    # One bad entry must not hold up the ones after it.
+                    traceback.print_exc()
+        if not _stopping:
+            time.sleep(POLL_SECONDS)
 
 
 if __name__ == "__main__":

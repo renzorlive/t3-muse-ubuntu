@@ -1,6 +1,7 @@
 import os, sys, tempfile, time, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bridge"))
 import approvals, bridge
+os.umask(0o022)
 
 class NonceTest(unittest.TestCase):
     def setUp(self):
@@ -11,10 +12,32 @@ class NonceTest(unittest.TestCase):
         nonce, _ = self.store.mint("req-1")
         self.assertTrue(self.store.verify_and_consume("req-1", nonce))
         self.assertFalse(self.store.verify_and_consume("req-1", nonce))
-    def test_wrong_nonce_consumes(self):
+    def test_wrong_nonces_are_limited(self):
         nonce, _ = self.store.mint("req-1")
-        self.assertFalse(self.store.verify_and_consume("req-1", "wrongwrong"))
+        for _ in range(approvals.MAX_FAILURES - 1):
+            self.assertFalse(self.store.verify_and_consume("req-1", "wrongwrong"))
+        self.assertTrue(self.store.verify_and_consume("req-1", nonce))
+        nonce, _ = self.store.mint("req-1")
+        for _ in range(approvals.MAX_FAILURES):
+            self.assertFalse(self.store.verify_and_consume("req-1", "wrongwrong"))
         self.assertFalse(self.store.verify_and_consume("req-1", nonce))
+    def test_polling_again_keeps_the_shown_nonce(self):
+        shown, _ = self.store.mint("req-1")
+        newer, _ = self.store.mint("req-1")
+        self.assertTrue(self.store.verify_and_consume("req-1", shown))
+        self.assertFalse(self.store.verify_and_consume("req-1", newer))
+    def test_minting_does_not_extend_older_nonces(self):
+        old, _ = self.store.mint("req-1", now=1000)
+        new, _ = self.store.mint("req-1", now=1500)
+        later = 1000 + approvals.TTL_SECONDS + 1
+        self.assertFalse(self.store.verify_and_consume("req-1", old, now=later))
+        self.assertTrue(self.store.verify_and_consume("req-1", new, now=later))
+    def test_prune_drops_only_expired(self):
+        self.store.mint("old", now=1000)
+        kept, _ = self.store.mint("new", now=5000)
+        self.store.prune(now=5001)
+        self.assertEqual(len(list(self.store.dir.iterdir())), 1)
+        self.assertTrue(self.store.verify_and_consume("new", kept, now=5001))
     def test_bound_to_request(self):
         nonce, _ = self.store.mint("req-1")
         self.assertFalse(self.store.verify_and_consume("req-2", nonce))
@@ -45,9 +68,6 @@ class ValidateTest(unittest.TestCase):
         self.assertIsNotNone(bridge.validate(["rm","-rf","/"]))
         self.assertIsNone(bridge.validate(["bridge-ping"]))
 
-if __name__ == "__main__":
-    unittest.main()
-
 class InjectTest(unittest.TestCase):
     def test_pending_injection_mints_nonce(self):
         import json
@@ -56,11 +76,16 @@ class InjectTest(unittest.TestCase):
             try:
                 out = bridge._inject_nonces(json.dumps([
                     {"kind":"approval","answerable":True,"request_id":"r9"},
-                    {"kind":"user-input","answerable":True,"request_id":"q1"}]))
+                    {"kind":"user-input","answerable":True,"request_id":"q1"},
+                    {"kind":"approval","answerable":False,"request_id":"r8"}]))
             finally:
                 bridge.BASE = old
             entries = json.loads(out)
             self.assertIn("approval_nonce", entries[0])
-            self.assertNotIn("approval_nonce", entries[1])
+            self.assertIn("approval_nonce", entries[1])
+            self.assertNotIn("approval_nonce", entries[2])
             store = approvals.ApprovalStore(tmp)
             self.assertTrue(store.verify_and_consume("r9", entries[0]["approval_nonce"]))
+
+if __name__ == "__main__":
+    unittest.main()

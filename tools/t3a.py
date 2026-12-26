@@ -46,8 +46,8 @@ dispatchCommand. Requests the app does not put to the user
 
 The token is only ever sent to the loopback address: a wildcard bind
 address in server-runtime.json means loopback, anything else is refused
-(T3_NOT_LOCAL). Paths default to ~/.t3/bin/t3 and ~/.t3, overridable
-with T3M_T3CLI and T3M_T3_HOME.
+(T3_NOT_LOCAL). The CLI is T3M_T3CLI when set, else ~/.t3/bin/t3,
+~/.local/bin/t3 or t3 on PATH. T3M_T3_HOME overrides ~/.t3.
 
 Error codes and exit status:
     2  USAGE INVALID_REQUEST_ID INVALID_ANSWER USER_APPROVAL_REQUIRED
@@ -67,6 +67,7 @@ import json
 import os
 import re
 import select
+import shutil
 import socket
 import stat
 import subprocess
@@ -75,7 +76,8 @@ import tempfile
 import time
 import uuid
 
-DEFAULT_CLI = os.path.expanduser("~/.t3/bin/t3")
+DEFAULT_CLIS = [os.path.expanduser("~/.t3/bin/t3"),
+                os.path.expanduser("~/.local/bin/t3")]
 DEFAULT_T3_HOME = os.path.expanduser("~/.t3")
 TOKEN_FILE = ".t3a-token"
 RENEW_TEMP_PREFIX = TOKEN_FILE + ".renew-"
@@ -140,8 +142,18 @@ def token_path() -> str:
 
 # --- issue-token ---------------------------------------------------------
 
+def find_cli() -> str:
+    """T3M_T3CLI when set, else the usual install places, else PATH."""
+    if "T3M_T3CLI" in os.environ:
+        return os.environ["T3M_T3CLI"]
+    for cli in DEFAULT_CLIS:
+        if os.path.isfile(cli) and os.access(cli, os.X_OK):
+            return cli
+    return shutil.which("t3") or DEFAULT_CLIS[0]
+
+
 def t3_cli() -> str:
-    cli = os.environ.get("T3M_T3CLI", DEFAULT_CLI)
+    cli = find_cli()
     if not os.path.isfile(cli) or not os.access(cli, os.X_OK):
         raise T3aError("T3CLI_NOT_FOUND",
                        f"t3 CLI not found or not executable: {cli}")
@@ -248,7 +260,7 @@ def server_address() -> tuple:
     if target is None:
         raise T3aError("T3_NOT_LOCAL",
                        f"{path} names a non-local host; refusing to send the "
-                       "token anywhere but this Mac")
+                       "token anywhere but this machine")
     return target, port
 
 
@@ -883,7 +895,7 @@ def discard_new_session(cli: str, before) -> str:
     if new is not None and revoke_session(cli, new):
         return "The new session was revoked."
     return ("A new t3-muse session may be left behind with its token already "
-            "discarded. To revoke it by hand on the Mac: t3 auth session "
+            "discarded. To revoke it by hand on this machine: t3 auth session "
             "list, then t3 auth session revoke <id> for the t3-muse session "
             "issued last; an older one belongs to the token file.")
 
@@ -917,7 +929,7 @@ def retire_old_session(cli: str, before, old_token_session) -> dict:
     return dict(
         result, old_session="left_active",
         note=(f"The old t3-muse session was not revoked ({reason}); treat it "
-              "as still active. To revoke it by hand on the Mac: t3 auth "
+              "as still active. To revoke it by hand on this machine: t3 auth "
               "session list, then t3 auth session revoke <id> for each "
               "t3-muse session except the one issued last, which belongs to "
               "the new token."))

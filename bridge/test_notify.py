@@ -16,6 +16,10 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+# Fixtures need Ubuntu's 002 umask out of the way: group-writable files
+# are refused by the code under test.
+os.umask(0o022)
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from test_t3a import StubT3Server, TOKEN, NEW_TOKEN
