@@ -206,6 +206,19 @@ notify.sender = lambda config: stall
             self.assertNotIn(value, self.log.read_text())
             self.assertNotIn(value.encode(), self.history.read_bytes())
 
+    def test_end_notices_coalesce_within_cooldown(self):
+        server = self.server(thread())
+        self.launch()
+        self.ack(server)
+        server.chunk(
+            update(thread("completed", "2026-12-27T10:00:00.000Z", "r2")),
+            update(thread("completed", "2026-12-27T10:05:00.000Z", "r3")),
+            update(thread("completed", "2026-12-27T10:29:00.000Z", "r4")),
+            update(thread("failed", "2026-12-27T10:10:00.000Z", "r5")),
+            update(thread("completed", "2026-12-27T10:31:00.000Z", "r6")))
+        self.ack(server)
+        self.expect("completed", "failed", "completed")
+
     def test_initial_seed_filters_and_restart(self):
         child = thread("completed", id=UUID, lineage={"relationshipToParent": "subagent"})
         server = self.server(thread("completed"), child)
