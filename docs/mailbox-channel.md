@@ -1,4 +1,8 @@
-# Necunoscuta mailbox / device pairing pe Ubuntu
+# Canalul mailbox / device pairing pe Ubuntu
+
+**Confirmat pe 2026-12-27:** pairing-ul Muse Gadget pe Ubuntu dă citire și
+scriere de fișiere, iar mailbox-ul, notificările și o aprobare cu nonce au
+mers live. Mai jos e analiza făcută înainte.
 
 ## Ce presupune upstream
 Pe Mac, Muse scrie/citește fișiere în `~/t3-muse-bridge/` prin
@@ -25,10 +29,10 @@ Nu există app Muse nativ Linux. Opțiuni, în ordinea preferinței:
    restrictionat la mailbox, fără shell. Ultima opțiune.
 
 ## De verificat pe workstation (înainte de activare)
-- [ ] Gadget pairing pe Ubuntu oferă scriere/citire fișiere în home?
+- [x] Gadget pairing pe Ubuntu oferă scriere/citire fișiere în home?
 - [x] CLI T3: pe workstation e `~/.local/bin/t3`; installerul îl caută singur
-- [ ] Baza T3: `~/.t3/userdata/statev2.sqlite`
-- [ ] `musegadget` instalat, `send-user-msg` funcțional local
+- [x] Baza T3: `~/.t3/userdata/statev2.sqlite`
+- [x] `musegadget` instalat, `send-user-msg` funcțional local
 - [ ] T3 Connect activat, MCP URL obținut (canal sigur, nu chat)
 - [ ] systemd --user disponibil, linger dacă vrei bridge fără login
       grafic: `loginctl enable-linger $USER`

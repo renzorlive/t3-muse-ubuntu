@@ -5,8 +5,8 @@ copyright retained).
 Upstream commit pinned: `93ec71edb8b1404f1fccf055128784a48348e874`
 Archive: codeload.github.com/mzkmnk-labs/t3-muse/tar.gz/<commit>
 Archive sha256: 270b0c4ac8cd6c1010eb04ba7159e41da41ab1f88728ef85a040edad20171f0a
-Audit before fork: workspace/custom-skills/t3_muse_audit/AUDIT.md
-(2026-12-27, read-only, nothing installed/executed upstream).
+Reviewed read-only before the fork (2026-12-27); nothing from upstream was
+installed or executed for it.
 
 Taken as-is (then patched, see README diff list):
 bridge/bridge.py, bridge/notify.py, tools/t3a.py, tools/t3r.py,
