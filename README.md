@@ -1,80 +1,127 @@
-# t3-muse — Ubuntu fork (Rnz)
+# t3-muse for Ubuntu
 
-T3 Code pe workstation Ubuntu, operat din chatul Muse: dispatch
-thread-uri, **notificări Gadget în chat, aprobări în chat** cu nonce
-one-time. Fork propriu al mzkmnk-labs/t3-muse v2.0.0 (MIT), fixat pe
-commitul auditat `93ec71e`. Proveniență: PROVENANCE.md. Audit:
-`workspace/custom-skills/t3_muse_audit/AUDIT.md`.
+[Română](README.ro.md)
 
-## Arhitectură
-- **Path 1 MCP oficial:** Muse → connector MCP → relay T3 Connect
-  (OAuth+PKCE, scopes orchestration:read/operate, Supervised) → T3.
-- **Path 2 bridge mailbox:** Muse scrie JSON în
-  `~/t3-muse-bridge/inbox/` prin canalul de device/Gadget; daemonul
-  systemd rulează doar allowlist (t3r read-only, t3w fallback,
-  t3a relay aprobări), fără listener de rețea, rezultate în outbox/.
-- **Notificări:** notify.py ascultă WS loopback T3, trimite notice-uri
-  prin `musegadget send-user-msg` **local** (Linux-only, fără SSH).
-- **Aprobări întărite:** `t3a pending` primește de la bridge un
-  `approval_nonce` per cerere (10 min, single-use, hash stocat 0600).
-  Un `pending` repetat nu anulează nonce-ul deja arătat; după 5
-  încercări greșite cererea are nevoie de un nonce nou.
-  Rnz citează nonce-ul în chat cu decizia; relay-ul fără nonce valid
-  e respins. Flag-ul upstream `--user-approved` e respins la mailbox.
+Operate [T3 Code](https://github.com/pingdotgg/t3code) on an Ubuntu
+machine from Muse chat: start and read threads, get a message when a
+thread finishes or needs you, and approve or deny commands with a
+one-time code.
 
-- **Cel mult o execuție:** cererea trece în `processing/` înainte să
-  ruleze. Dacă bridge-ul cade între timp, la pornire răspunde
-  `"outcome": "unknown"` și **nu** o rulează din nou.
+This is an independent Ubuntu fork of
+[mzkmnk-labs/t3-muse](https://github.com/mzkmnk-labs/t3-muse) v2.0.0
+(MIT), pinned to commit `93ec71e`. See [PROVENANCE.md](PROVENANCE.md).
+It is not affiliated with T3 Code or Meta.
 
-## Diferențe față de upstream
-launchd→systemd --user (+ .path restart trigger),
-installer npm→`install.sh` lizibil/idempotent/uninstall, sender SSH
-eliminat (doar local/log), nonce de aprobare, skills rescrise și
-fixate local (fără Sync din main), căi configurabile prin
-`T3_BRIDGE_HOME`/`T3_TOOLS_HOME` pentru teste.
+> **Read this first.** Pairing Muse Gadget lets Muse run any command as
+> the account you install it for, so Muse can go around this bridge. The
+> bridge has no filesystem sandbox either. See [Known risks](#known-risks).
 
-## Instalare pe Ubuntu (Rnz, manual)
+## How it works
+
+- **Bridge.** Muse writes a JSON request to `~/t3-muse-bridge/inbox/`
+  through the Gadget. A systemd user service runs it if it is on a strict
+  allowlist and writes the result to `outbox/`. It opens no network port.
+- **Tools.** `t3r` reads T3 state, `t3w` starts and messages threads,
+  `t3a` lists pending requests and relays your answers.
+- **Notifications.** The bridge listens to the local T3 server and sends
+  notices with `musegadget send-user-msg`.
+- **Approvals.** Each pending approval gets an `approval_nonce`. You quote
+  it in chat with your decision; without a valid one the bridge refuses.
+  It works once and expires after 10 minutes. Polling again does not
+  cancel a nonce you were already shown, and five wrong attempts drop it.
+- **At most one run.** A request moves to `processing/` before it runs. If
+  the bridge stops midway, it reports `"outcome": "unknown"` at the next
+  start and does **not** run the request again.
+- **T3 Connect (optional).** Muse can also use T3 Code's own MCP server.
+  Notifications and approvals still go through the bridge.
+
+## Requirements
+
+- Ubuntu with systemd and Python 3
+- T3 Code installed and running, with its `t3` command
+- For chat delivery: a Muse account, the Muse phone app, and Bluetooth LE
+  on the machine while pairing
+
+## Install
+
 ```bash
-cd t3-muse-ubuntu && ./install.sh --dry-run   # vezi ce face
+git clone https://github.com/renzorlive/t3-muse-ubuntu.git
+cd t3-muse-ubuntu
+./install.sh --dry-run   # shows what it would do
 ./install.sh
 systemctl --user status t3-muse-bridge
-loginctl enable-linger "$USER"   # opțional: bridge fără sesiune grafică
+loginctl enable-linger "$USER"   # optional: run without a login session
 ```
-Installerul caută CLI-ul `t3` (`~/.t3/bin`, `~/.local/bin`, PATH), îl
-fixează în serviciu și se oprește dacă lipsește; altă cale:
-`T3M_T3CLI=/cale/t3 ./install.sh`. Reinstalarea repornește bridge-ul.
 
-Apoi, pași manuali (nu în chat, credențiale doar prin canal sigur):
-1. T3 Code: activează T3 Connect pe environment; MCP URL → Muse prin
-   formular securizat; aprobă OAuth, mod Supervised.
-2. Muse Gadget: pairing pe workstation, SDK token creat de tine.
-   Verifică dacă pairing-ul dă canalul de fișiere pentru mailbox —
-   vezi docs/mailbox-channel.md (neconfirmat încă).
-3. `~/t3-muse-bridge/notify.json`: `{"sender":"local"}` (+ opțional
-   `executable` absolut, `project_id`, `session_id`); chmod 600;
-   restart bridge prin fișier în `restart-trigger/`.
-4. Token t3a: cerere mailbox `t3a issue-token` (sau local), verifică
-   fișierul token 0600 lângă tools; TTL 90 zile, doar loopback.
-5. Test: bridge-ping → t3r health → t3a pending → aprobare de test
-   cu nonce citat în chat.
+The installer looks for `t3` in `~/.t3/bin`, `~/.local/bin` and `PATH`,
+pins it in the service, and stops if it is missing. To choose another
+one: `T3M_T3CLI=/path/to/t3 ./install.sh`. Running it again updates the
+files and restarts the bridge.
 
-## Dezinstalare
-`./install.sh --uninstall` (păstrează datele) sau `--uninstall
---purge` (șterge bridge+tools; tokenul t3a rămâne valid în T3 până la
-expirare/revocare manuală).
+Then, keeping every token out of chat:
 
-## Riscuri reziduale (onest)
-- **Fără sandbox de fișiere.** Ubuntu restricționează user namespaces,
-  deci `ProtectSystem`/`ProtectHome` ar fi ignorate tăcut într-un unit
-  `--user`. Daemonul are acces la tot ce poate citi/scrie userul;
-  bariera e allowlist-ul. Izolare reală = user separat sau container.
-- Mailbox = canal de comandă către agenți de cod; securitatea lui =
-  canalul Gadget/device + contul Muse. Nonce-ul leagă decizia de o
-  cerere și un moment, dar un agent complet compromis care citește
-  `pending` poate vedea un nonce proaspăt — regula procedurală
-  (doar nonce citat de Rnz) rămâne esențială.
-- Protocol WS intern T3 neoficial: se poate rupe la update T3.
-- Grant MCP operate ~30 zile; dependență de relay T3 Connect și de
-  serviciul Gadget. t3r citește titluri/stări ale tuturor thread-urilor.
-- Canalul mailbox pe Ubuntu e **neverificat** până la testul Gadget
-  pe workstation. Path-ul MCP nu depinde de el.
+1. **Issue the T3 token** on the machine:
+   `python3 ~/t3-muse-tools/t3a.py issue-token`. It is stored with mode
+   0600, is used only over loopback, and lasts 90 days. Renew it with
+   `t3a.py renew`.
+2. **Install and pair Muse Gadget** with Meta's
+   [Linux SDK](https://github.com/meta/muse-gadget-sdk/tree/main/linux).
+   You create the SDK token yourself and type it into its installer.
+3. **Turn on chat notices.** Put
+   `{"sender": "local", "executable": "/usr/local/bin/musegadget"}` in
+   `~/t3-muse-bridge/notify.json` (mode 0600), then restart the bridge:
+   `touch ~/t3-muse-bridge/restart-trigger/go`. Add `project_id` to limit
+   notices to one project, or `session_id` to use a side chat.
+4. **Give Muse the two skills** in [`skills/`](skills/). They are written
+   for the author's setup: replace the name `Rnz` and the default
+   provider and model with your own.
+5. **Test it:** `bridge-ping`, then `t3r health`, then approve a harmless
+   command in a Supervised thread by quoting its nonce.
+6. **Optional:** enable T3 Connect and add its MCP URL to Muse. Choose
+   **Supervised** on the approval page.
+
+## Uninstall
+
+`./install.sh --uninstall` removes the services and keeps the data. Add
+`--purge` to delete `~/t3-muse-bridge` and `~/t3-muse-tools` too. The T3
+token stays valid until it expires or you revoke it with
+`t3 auth session revoke <id>`. Muse Gadget is removed separately, with its
+own installer.
+
+## Known risks
+
+- **Muse has your account.** Gadget pairing gives Muse a shell as the
+  chosen account. The allowlist limits what goes through the bridge, not
+  what Muse can do on the machine.
+- **No filesystem sandbox.** Ubuntu restricts unprivileged user
+  namespaces, so a user service silently ignores settings such as
+  `ProtectSystem`. For real isolation use a separate account or a
+  container.
+- **A nonce is not proof of a human.** It ties a decision to one request
+  and moment, but any program that can read `outbox/` can see a fresh one.
+  The rule in the skill still matters: never relay an approval the user
+  did not quote.
+- **Threads start in the project's default permission mode**, which is
+  Full access unless you changed it. Such threads do not ask for approval.
+- **Unofficial protocol.** Notices and approvals use T3 Code's internal
+  WebSocket protocol and can break when T3 Code updates.
+- `t3r` can read the titles and states of all threads.
+
+## Differences from upstream
+
+- systemd user services instead of launchd
+- a readable `install.sh` instead of the npm installer
+- local or log notices only; the SSH sender is removed
+- approval nonces; the bare `--user-approved` flag is refused
+- at-most-once requests and a clean restart
+- rewritten skills with no automatic sync
+
+## Tests
+
+```bash
+for t in tests/test_*.py tools/test_*.py bridge/test_*.py; do python3 "$t"; done
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
