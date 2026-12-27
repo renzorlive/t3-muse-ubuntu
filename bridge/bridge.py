@@ -56,6 +56,11 @@ THREAD_ID = re.compile(
     r"^(?:(?:mcp:)?[0-9a-fA-F-]{32,40}|mcp:launch:[0-9a-f]{64}"
     rf"|thread:project:{_UUID}:{_UUID}|thread:subagent:[0-9a-f]{{16}})\Z")
 SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}\Z")
+PROVIDER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z")
+# Slugs such as claude-opus-5-6, omniroute/auto/coding:free or name[1m].
+MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,199}\Z")
+START_VALUES = {"--worktree": SAFE_REF, "--branch": SAFE_REF,
+                "--provider": PROVIDER_ID, "--model": MODEL_ID}
 MAX_MESSAGE = 20_000
 T3A_SUBCOMMANDS_NO_ARGS = {"issue-token", "pending", "renew"}
 REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:%_.~-]{0,799}")
@@ -82,12 +87,14 @@ def _validate_start(rest):
         token = tail[i]
         if token == "--wait":
             i += 1
-        elif token in ("--worktree", "--branch"):
-            if i + 1 >= len(tail) or not SAFE_REF.match(tail[i + 1]):
-                return f"t3w start {token} needs a safe ref value"
+        elif token in START_VALUES:
+            if i + 1 >= len(tail) or not START_VALUES[token].match(tail[i + 1]):
+                return f"t3w start {token} needs a safe value"
             i += 2
         else:
             return f"t3w start argument not allowed: {token}"
+    if ("--provider" in tail) != ("--model" in tail):
+        return "t3w start needs --provider and --model together"
     return None
 
 

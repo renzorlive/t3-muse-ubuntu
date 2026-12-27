@@ -3,13 +3,16 @@
 
 Subcommands (all print the CLI's JSON output):
     python3 t3w.py start <project> <message> [--worktree <ref>
-                       [--branch <name>]] [--wait]
+                       [--branch <name>]] [--provider <id> --model <slug>]
+                       [--wait]
     python3 t3w.py send <thread-id> <message> [--wait]
     python3 t3w.py show <thread-id>
     python3 t3w.py list [project]
     python3 t3w.py add-project <path> [--title <title>]
 
 <project> is a project id or any path inside the project's folder.
+A project without a
+default model needs --provider and --model, always given together.
 `start` prints {"threadId", "projectId", "runId"}. With --wait the tool
 waits for the run to finish and passes the CLI's exit code through
 (0 = completed, 1 = run failed, 2 = the agent is waiting for a human
@@ -63,11 +66,14 @@ def _parse_start(rest: list):
         if token == "--wait":
             wait = True
             i += 1
-        elif token in ("--worktree", "--branch") and i + 1 < len(tail):
+        elif token in ("--worktree", "--branch", "--provider", "--model") \
+                and i + 1 < len(tail):
             call += [token, tail[i + 1]]
             i += 2
         else:
             return None
+    if ("--provider" in call[4:]) != ("--model" in call[4:]):
+        return None
     if wait:
         call.append("--wait")
     call.append("--json")

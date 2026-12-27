@@ -59,8 +59,25 @@ def check_renew_validation() -> None:
         assert "takes no arguments" in (err or ""), extra
 
 
+def check_model_validation() -> None:
+    def start(*tail):
+        return bridge.validate(["python3", "t3w.py", "start", "/p", "hi", *tail])
+    for model in ("claude-opus-5-6", "omniroute/auto/coding:free", "name[1m]"):
+        assert start("--provider", "claudeAgent_x", "--model", model) is None, model
+    assert start("--wait", "--model", "m", "--worktree", "main",
+                 "--provider", "p") is None
+    for tail in (["--provider", "p"], ["--model", "m"]):
+        assert "together" in (start(*tail) or ""), tail
+    for bad in ("--evil", "", "a b", "a;b", "a\n", "$(x)", "x" * 201):
+        assert start("--provider", "p", "--model", bad), bad
+        assert start("--provider", bad, "--model", "m"), bad
+    assert start("--provider", "p", "--model")
+    assert start("--provider", "p", "--model", "m", "--option", "effort=max")
+
+
 def main() -> None:
     check_thread_id_validation()
+    check_model_validation()
     check_renew_validation()
 
     root = Path(tempfile.mkdtemp(prefix="bridge-test-"))

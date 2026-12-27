@@ -60,6 +60,16 @@ class T3wTest(unittest.TestCase):
                           "Fix the tests", "--worktree", "main",
                           "--branch", "docs/rich-diagram", "--json"])
 
+    def test_start_with_model(self):
+        chosen = ["--provider", "claudeAgent", "--model", "claude-opus-5-6"]
+        proc = self.run_t3w("start", "/path/to/project", "Fix", *chosen)
+        self.assertEqual(json.loads(proc.stdout)["argv"],
+                         ["thread", "start", "/path/to/project", "Fix",
+                          *chosen, "--json"])
+        for half in (chosen[:2], chosen[2:]):
+            proc = self.run_t3w("start", "/path/to/project", "Fix", *half)
+            self.assertEqual(proc.returncode, 2)
+
     def test_start_flag_without_value(self):
         proc = self.run_t3w("start", "/path/to/project", "Fix",
                             "--worktree")
