@@ -14,6 +14,12 @@ Allowlist (bridge-enforced, argv validated):
 - `["bridge-ping"]`
 - `["python3","t3r.py","schema|health|status"]`
 - `["python3","t3w.py","start|send|show|list|add-project", ...]`
+  `start` takes `<project> <message>`, then optional `--worktree <ref>`,
+  `--branch <name>`, `--wait`, and `--provider <id> --model <slug>`
+  (always both). If the project has no default model T3 answers "Pass
+  modelSelection": use `--provider claudeAgent_claudescoc --model
+  claude-opus-5-6` unless Rnz asked for another. `list` needs a project
+  path.
 - `["python3","t3a.py","pending|issue-token|renew"]`
 - `["python3","t3a.py","answer","<request_id>","approve|deny",
    "--approval-nonce","<nonce quoted by Rnz>"]`
