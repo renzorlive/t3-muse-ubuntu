@@ -59,6 +59,20 @@ Apoi, pași manuali (nu în chat, credențiale doar prin canal sigur):
 5. Test: bridge-ping → t3r health → t3a pending → aprobare de test
    cu nonce citat în chat.
 
+## Thread-uri Supervised
+Implicit rămâne modul proiectului, adică Full access (decizia lui Rnz,
+2026-12-31). `t3w start <proiect> <mesaj> --supervised` pornește un
+singur thread care cere aprobare pentru comenzi și modificări de fișiere.
+- Unele citiri și uneltele T3 pot rula fără întrebare. Testat doar cu
+  Claude pe T3 Code 0.1.18; ceilalți provideri sunt netestați.
+- **Portița allow:** ce permit `.claude/settings.json` și
+  `.claude/settings.local.json` din proiect rulează fără aprobare. Apare
+  în `warnings`, dar nu blochează pornirea. Setările de user și hook-urile
+  nu sunt verificate.
+- `send` păstrează modul thread-ului. `--worktree` e refuzat împreună cu
+  `--supervised`, fiindcă T3 ar rula comenzile de setup fără aprobare.
+- Are nevoie de tokenul t3a.
+
 ## Dezinstalare
 `./install.sh --uninstall` (păstrează datele) sau `--uninstall
 --purge` (șterge bridge+tools; tokenul t3a rămâne valid în T3 până la
@@ -80,4 +94,6 @@ expirare/revocare manuală).
 - Gadget-ul îi dă lui Muse acces de shell cu contul ales, deci Muse
   poate ocoli bridge-ul; allowlist-ul limitează doar mailbox-ul.
 - `t3w start` pornește thread-ul în modul implicit al proiectului (Full
-  access dacă nu l-ai schimbat); acolo nu se cer aprobări.
+  access dacă nu l-ai schimbat); acolo nu se cer aprobări. `--supervised`
+  limitează doar agentul din acel thread: un agent Full access de pe
+  același cont poate aproba în locul tău.

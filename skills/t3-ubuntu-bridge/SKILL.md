@@ -20,6 +20,12 @@ Allowlist (bridge-enforced, argv validated):
   modelSelection": use `--provider claudeAgent_claudescoc --model
   claude-opus-5-6` unless Rnz asked for another. `list` needs a project
   path.
+  Threads start in Full access by default; Rnz decided to keep it so
+  (2026-12-31). Add `--supervised` only when Rnz asks for it: the thread
+  then needs approval for commands and file changes. It does not go with
+  `--worktree`/`--branch`. Relay every entry in the output's `warnings` to
+  Rnz: those Claude allow rules run without approval even in Supervised.
+  `send` keeps the thread's mode; `show` reports it as `runtimeMode`.
 - `["python3","t3a.py","pending|issue-token|renew"]`
 - `["python3","t3a.py","answer","<request_id>","approve|deny",
    "--approval-nonce","<nonce quoted by Rnz>"]`
