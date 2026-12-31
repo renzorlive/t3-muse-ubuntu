@@ -85,7 +85,7 @@ def _validate_start(rest):
     i = 0
     while i < len(tail):
         token = tail[i]
-        if token == "--wait":
+        if token in ("--wait", "--supervised"):
             i += 1
         elif token in START_VALUES:
             if i + 1 >= len(tail) or not START_VALUES[token].match(tail[i + 1]):
@@ -95,6 +95,8 @@ def _validate_start(rest):
             return f"t3w start argument not allowed: {token}"
     if ("--provider" in tail) != ("--model" in tail):
         return "t3w start needs --provider and --model together"
+    if "--supervised" in tail and ("--worktree" in tail or "--branch" in tail):
+        return "t3w start --supervised does not go with --worktree or --branch"
     return None
 
 
@@ -261,7 +263,7 @@ def run_request(req):
         if not store.verify_and_consume(argv[3], argv[-1]):
             return {"ok": False, "error": "approval nonce invalid, expired or already used"}
         argv = argv[:-2] + [USER_APPROVED]
-    default = WAIT_TIMEOUT if argv[1] == "t3w.py" and argv[-1] == "--wait" \
+    default = WAIT_TIMEOUT if argv[1] == "t3w.py" and "--wait" in argv[4:] \
         else DEFAULT_TIMEOUT
     timeout = req.get("timeout", default)
     if type(timeout) not in (int, float) or not (1 <= timeout <= 600):

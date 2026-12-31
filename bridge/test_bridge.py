@@ -75,7 +75,42 @@ def check_model_validation() -> None:
     assert start("--provider", "p", "--model", "m", "--option", "effort=max")
 
 
+def check_supervised_validation() -> None:
+    def start(*tail):
+        return bridge.validate(["python3", "t3w.py", "start", "/p", "hi", *tail])
+    assert start("--supervised") is None
+    assert start("--wait", "--supervised", "--provider", "p",
+                 "--model", "m") is None
+    for tail in (["--worktree", "main"], ["--branch", "x"]):
+        assert "does not go with" in (start("--supervised", *tail) or ""), tail
+    # the flag takes no value, and no other mode can be asked for
+    for tail in (["--supervised", "full-access"], ["--supervised=no"],
+                 ["--mode", "full-access"]):
+        assert "not allowed" in (start(*tail) or ""), tail
+    # send keeps the thread's mode; it cannot change it
+    assert bridge.validate(["python3", "t3w.py", "send", UUID, "hi",
+                            "--supervised"])
+
+
+def check_wait_timeout() -> None:
+    seen = []
+
+    def record(argv, timeout):
+        seen.append(timeout)
+        return subprocess.CompletedProcess(argv, 0, "{}", "")
+    real, bridge._run_tool = bridge._run_tool, record
+    try:
+        for tail in (["--wait", "--supervised"], ["--supervised"]):
+            bridge.run_request({"argv": ["python3", "t3w.py", "start", "/p",
+                                         "hi", *tail]})
+    finally:
+        bridge._run_tool = real
+    assert seen == [bridge.WAIT_TIMEOUT, bridge.DEFAULT_TIMEOUT], seen
+
+
 def main() -> None:
+    check_supervised_validation()
+    check_wait_timeout()
     check_thread_id_validation()
     check_model_validation()
     check_renew_validation()

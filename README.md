@@ -80,6 +80,34 @@ Then, keeping every token out of chat:
 6. **Optional:** enable T3 Connect and add its MCP URL to Muse. Choose
    **Supervised** on the approval page.
 
+## Supervised threads
+
+`t3w start` uses the project's default permission mode, which is Full
+access unless you changed it in T3 Code. Add `--supervised` to start one
+thread that asks first:
+
+```json
+{"id": "r1", "argv": ["python3", "t3w.py", "start", "/path/to/project",
+                      "Fix the tests", "--supervised"]}
+```
+
+- **What it means.** T3 Code holds commands and file changes until you
+  approve or deny them, here with a nonce or in the app. Some read-only
+  actions and T3 Code's own tools may run without asking, and
+  [providers differ](https://github.com/pingdotgg/t3code/blob/main/docs/user/permission-modes.md).
+  Tested with Claude on T3 Code 0.1.18; other providers are untested.
+- **Allow rules skip it.** Claude runs whatever the project's
+  `.claude/settings.json` and `.claude/settings.local.json` allow without
+  asking. The output lists such files under `warnings`; the thread still
+  starts. Only these two files in the thread's folder are checked, not
+  your user settings or hooks.
+- **`send` keeps the thread's mode.** The output of `start --supervised`
+  and `show` both report `runtimeMode`.
+- **No `--worktree`.** T3 Code would run the project's worktree setup
+  commands without asking, so the combination is refused.
+- It needs the T3 token from the install steps. The thread is created
+  empty and gets the message only once T3 Code confirms the mode.
+
 ## Uninstall
 
 `./install.sh --uninstall` removes the services and keeps the data. Add
@@ -103,7 +131,9 @@ own installer.
   did not quote.
 - **Threads start in the project's default permission mode**, which is
   Full access unless you changed it. Such threads do not ask for approval.
-- **Unofficial protocol.** Notices and approvals use T3 Code's internal
+  `--supervised` changes that for one thread, but it limits that thread's
+  agent only: a Full access agent on the same account can approve for it.
+- **Unofficial protocol.** Notices, approvals and `--supervised` use T3 Code's internal
   WebSocket protocol and can break when T3 Code updates.
 - `t3r` can read the titles and states of all threads.
 
