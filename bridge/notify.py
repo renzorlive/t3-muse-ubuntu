@@ -20,7 +20,7 @@ RETRY_SECONDS = 30
 ENDS = {"completed", "failed", "cancelled"}
 # An active thread finishes a new run every few minutes; one notice per
 # thread and end-state per window is enough. Approvals/questions are exempt.
-END_COOLDOWN_SECONDS = 10 * 60
+END_COOLDOWN_SECONDS = 3 * 60
 # Each state has a titled template and a fallback for missing titles and old rows.
 NOTICE_TEXT = {
     "completed": ('"{}" completed.', "A thread completed."),

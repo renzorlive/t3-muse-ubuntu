@@ -212,10 +212,10 @@ notify.sender = lambda config: stall
         self.ack(server)
         server.chunk(
             update(thread("completed", "2026-12-27T10:00:00.000Z", "r2")),
-            update(thread("completed", "2026-12-27T10:05:00.000Z", "r3")),
-            update(thread("completed", "2026-12-27T10:09:00.000Z", "r4")),
-            update(thread("failed", "2026-12-27T10:10:00.000Z", "r5")),
-            update(thread("completed", "2026-12-27T10:11:00.000Z", "r6")))
+            update(thread("completed", "2026-12-27T10:01:00.000Z", "r3")),
+            update(thread("completed", "2026-12-27T10:02:59.000Z", "r4")),
+            update(thread("failed", "2026-12-27T10:02:59.500Z", "r5")),
+            update(thread("completed", "2026-12-27T10:03:00.000Z", "r6")))
         self.ack(server)
         self.expect("completed", "failed", "completed")
 
