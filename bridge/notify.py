@@ -18,6 +18,9 @@ PING_INTERVAL = 20
 PONG_TIMEOUT = 10
 RETRY_SECONDS = 30
 ENDS = {"completed", "failed", "cancelled"}
+# An active thread finishes a new run every few minutes; one notice per
+# thread and end-state per window is enough. Approvals/questions are exempt.
+END_COOLDOWN_SECONDS = 3 * 60
 # Each state has a titled template and a fallback for missing titles and old rows.
 NOTICE_TEXT = {
     "completed": ('"{}" completed.', "A thread completed."),
@@ -174,6 +177,8 @@ def initialize(db):
             thread TEXT PRIMARY KEY, updated, waiting INTEGER);
         CREATE TABLE IF NOT EXISTS delivery (
             scope TEXT, transition TEXT PRIMARY KEY, label TEXT, state TEXT, title TEXT);
+        CREATE TABLE IF NOT EXISTS notice_cooldown (
+            thread TEXT, state TEXT, at REAL, PRIMARY KEY (thread, state));
     """)
     # Preserve legacy labels, rowids (FIFO), scopes and transition keys. NULL
     # selects the generic wording, even if the thread has since been renamed.
@@ -183,6 +188,17 @@ def initialize(db):
 
 def valid_field(value):
     return isinstance(value, str) and value.isprintable() and bool(value.strip())
+
+
+def epoch_of(stamp):
+    """ISO-8601 server stamp to epoch seconds, or None if unparseable."""
+    if not valid_field(stamp):
+        return None
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def request_states(request):
@@ -242,10 +258,22 @@ class Listener:
         transition = digest(scope, thread, state, updated)
         if scope not in self.seeding and not self.db.execute(
                 "SELECT 1 FROM seen WHERE transition=?", (transition,)).fetchone():
-            self.db.execute(
-                "INSERT INTO delivery (scope, transition, label, state, title) VALUES (?, ?, ?, ?, ?)",
-                (scope, transition, public_id(thread), state, clean_title(row.get("title"))))
-            self.queued = True
+            at = epoch_of(updated) if state in ENDS else None
+            cooled = False
+            if at is not None:
+                last = self.db.execute(
+                    "SELECT at FROM notice_cooldown WHERE thread=? AND state=?",
+                    (digest(scope, thread), state)).fetchone()
+                cooled = bool(last) and at - last[0] < END_COOLDOWN_SECONDS
+            if not cooled:
+                self.db.execute(
+                    "INSERT INTO delivery (scope, transition, label, state, title) VALUES (?, ?, ?, ?, ?)",
+                    (scope, transition, public_id(thread), state, clean_title(row.get("title"))))
+                self.queued = True
+                if at is not None:
+                    self.db.execute(
+                        "INSERT OR REPLACE INTO notice_cooldown VALUES (?, ?, ?)",
+                        (digest(scope, thread), state, at))
         self.db.execute("INSERT INTO seen VALUES (?, ?)",
                         (digest(scope, thread, state, identity), transition))
 
